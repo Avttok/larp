@@ -255,6 +255,31 @@ class AnalyzeTests(unittest.TestCase):
         _, report, _, _ = self.run_case()
         self.assertEqual(report["host"]["gpu"], "Test GPU")
 
+    def test_gpu_and_driver_come_from_larps_gpu_line(self):
+        # host.rs card_line's own test strings; larp prints this line for the device's card on every path,
+        # the default-adapter fallback (no adapter trace) included.
+        nvidia = ("gpu            NVIDIA GeForce RTX 5060 Laptop GPU (vendor 0x10de, device 0x2d19), driver 32.0.15.9144 "
+                  "(NVIDIA 591.44), 7899 MB of its own memory, the system's budget for this process 7131 MB\n")
+        amd = ("gpu            AMD Radeon RX 7800 XT (vendor 0x1002, device 0x747e), driver 31.0.24033.1003, "
+               "16368 MB of its own memory, budget not given by the system\n")
+        unknown = ("gpu            Test GPU (vendor 0x10de, device 0x2d19), driver version not given by the system, "
+                   "7899 MB of its own memory, budget not given by the system\n")
+        trace = ("2026-12-06T12:00:01Z INFO larp_gpu::host: host device: selected high-performance adapter "
+                 "adapter=AMD Radeon RX 7600 vendor=0x1002 vram_mb=8176\n")
+        for log, gpu, driver in (
+            (nvidia, "NVIDIA GeForce RTX 5060 Laptop GPU", "591.44"),
+            (amd, "AMD Radeon RX 7800 XT", "31.0.24033.1003"),
+            # The line wins over the adapter trace, and an unknown driver stays unknown even when nvidia-smi
+            # on the analysis PC names the same model.
+            (trace + amd, "AMD Radeon RX 7800 XT", "31.0.24033.1003"),
+            (unknown, "Test GPU", None),
+            ("\x1b[0m" + nvidia, "NVIDIA GeForce RTX 5060 Laptop GPU", "591.44"),
+        ):
+            with self.subTest(log=log[:40]):
+                _, report, _, _ = self.run_case(log_text=log + support.GOOD_LOG)
+                self.assertEqual(report["host"]["gpu"], gpu)
+                self.assertEqual(report["host"]["driver"], driver)
+
     # -- fail: crash / device removal ---------------------------------------
 
     def test_crash_in_log(self):
