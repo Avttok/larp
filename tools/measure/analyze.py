@@ -825,6 +825,7 @@ def _run(argv: list[str]) -> int:
     summary = summary or {}
 
     intervals: list[float] = []
+    times: list[float] = []
     csv_seconds: float | None = None
     csv_error = None
     if csv_path.is_file():
@@ -832,6 +833,9 @@ def _run(argv: list[str]) -> int:
             csv_error, intervals, times = parse_csv_text(read_text(csv_path))
         except OSError:
             csv_error = "csv_unreadable"
+        except csv.Error:
+            # A cut-off file: an unclosed quote runs past the field limit, or (Python 3.10) a NUL-filled tail.
+            csv_error = "csv_malformed"
         if len(times) >= 2:
             span = times[-1] - times[0]
             if span > 0:

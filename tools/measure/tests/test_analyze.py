@@ -225,6 +225,14 @@ class AnalyzeTests(unittest.TestCase):
         self.assertTrue(md_path.is_file())
         support.assert_valid_report(self, json.loads(report_path.read_text(encoding="utf-8")))
 
+    def test_cut_off_csv_still_writes_a_report(self):
+        # PresentMon stopped inside a quoted field: the rest of the file is one field, past csv's limit.
+        text = support.make_csv([16.6] * 10) + '"' + "x" * 200_000 + "\n"
+        code, report, _, _ = self.run_case(csv_text=text)
+        self.assertEqual(code, 2)
+        self.assertIsNotNone(report)
+        self.assertIn("csv_malformed", report["flags"])
+
     # -- fail: crash / device removal ---------------------------------------
 
     def test_crash_in_log(self):
