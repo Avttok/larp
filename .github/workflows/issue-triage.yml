@@ -45,9 +45,9 @@ jobs:
             }
 
             const isBug = (issue.labels || []).some(l => l.name === 'bug') || /^\[Bug\]/i.test(issue.title || '');
-            // Not in the form's own headings: the Logs field's label names `play.log`.
-            const answers = (issue.body || '').replace(/^###[^\n]*$/gm, '');
-            const hasLog = /user-attachments\/files\/|\.log\b|\.zip\b|larp-logs-|```[\s\S]{80,}```/i.test(answers);
+            // The bug form's Logs heading itself names `play.log`: leave that heading line out of the check.
+            const body = (issue.body || '').replace(/^###\s*Logs[^\n]*$/im, '');
+            const hasLog = /user-attachments\/files\/|\.log\b|\.zip\b|larp-logs-|```[\s\S]{80,}```/i.test(body);
 
             if (isBug && !hasLog) {
               labels.push('needs-logs');
