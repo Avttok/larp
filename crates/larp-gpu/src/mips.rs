@@ -1706,7 +1706,7 @@ impl Store {
         self.limit = kept_limit(Some(f.target()), kept_cap());
         self.trim_to_limit(frame);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
-        let asked = f.used.saturating_add(f.reserve()).saturating_sub(f.target());
+        let asked = free_asked(f.used, f.target(), f.reserve(), keep_cache_over_target());
         if asked == 0 {
             return;
         }
@@ -1749,6 +1749,55 @@ fn kept_limit(target: Option<u64>, cap: Option<u64>) -> u64 {
         (Some(cap), _) => cap,
         (None, Some(target)) => (target / 24).clamp(128 << 20, 512 << 20),
         (None, None) => 0,
+    }
+}
+
+/// The free space the streamed textures' heaps are held at by dropping kept
+/// textures ([`Store::trim`]): the use with the reserve, past the target.
+/// Over the target that is the reserve and the excess. Free space inside a
+/// heap does not lower the card's use, though: a heap goes back only once it
+/// is empty whole. So with `keep_cache` (an experiment,
+/// `LARP_TRIM_KEEP_CACHE=1`) no more than the reserve is asked for: the room
+/// the next textures take with no heap made, and the kept textures beyond it
+/// stay.
+fn free_asked(used: u64, target: u64, reserve: u64, keep_cache: bool) -> u64 {
+    let asked = used.saturating_add(reserve).saturating_sub(target);
+    if keep_cache { asked.min(reserve) } else { asked }
+}
+
+/// `LARP_TRIM_KEEP_CACHE=1`: [`free_asked`]'s experiment, for the run.
+fn keep_cache_over_target() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_TRIM_KEEP_CACHE").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!(
+                "kept mip levels: over the card's target only the reserve of free space is asked for (LARP_TRIM_KEEP_CACHE=1)"
+            );
+        }
+        on
+    })
+}
+
+#[cfg(test)]
+mod free_asked_tests {
+    use super::free_asked;
+
+    const MB: u64 = 1 << 20;
+
+    #[test]
+    fn under_the_target_both_ask_the_same() {
+        // 300 MB under a target of 6586 with a reserve of 439: 139 asked.
+        assert_eq!(free_asked(6286 * MB, 6586 * MB, 439 * MB, false), 139 * MB);
+        assert_eq!(free_asked(6286 * MB, 6586 * MB, 439 * MB, true), 139 * MB);
+        assert_eq!(free_asked(6000 * MB, 6586 * MB, 439 * MB, true), 0);
+    }
+
+    #[test]
+    fn over_the_target_the_experiment_asks_only_the_reserve() {
+        // The RX 7600's minute 45: 7150 in use, target 6586, reserve 439.
+        assert_eq!(free_asked(7150 * MB, 6586 * MB, 439 * MB, false), 1003 * MB);
+        assert_eq!(free_asked(7150 * MB, 6586 * MB, 439 * MB, true), 439 * MB);
     }
 }
 

@@ -1,0 +1,47 @@
+# Fork-only experiment: builds larp.exe from the exp/vram-frag branch and
+# keeps it as a downloadable artifact. Not meant for larpcity/larp.
+name: Experimental VRAM build
+
+on:
+  push:
+    branches: [exp/vram-frag]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows release build and tests of the experiment
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the repository's Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.98.1"
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the experiment's unit tests
+        run: cargo test -p larp-gpu --lib -- free_asked_tests the_heap_size_is_64_mb_unless_16_or_32_is_asked_for
+
+      - name: PSO blob scoping invariant
+        run: cargo test -p larp-gpu --lib legacy_windows_blobs_are_ignored_and_incomplete_identity_reuses_only_memory
+
+      - name: Build release binary
+        env:
+          LARP_BUILD: v1.3.1-amd-rc.4-vramexp
+        run: cargo build --release -p larp
+
+      - name: Upload larp.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: larp-vramexp-${{ github.sha }}
+          path: target/release/larp.exe
+          retention-days: 14
+          if-no-files-found: error
